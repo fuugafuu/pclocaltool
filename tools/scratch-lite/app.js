@@ -1,8 +1,9 @@
 'use strict';
 (() => {
-const VERSION='2.0.0';
-const PIPELINE_URL=new URL('project-archive.js',document.currentScript.src||location.href).href;
+const VERSION='2.1.0';
+const PIPELINE_URL=new URL('project-archive.js?v=7',document.currentScript.src||location.href).href;
 let runtimePromise=null,activeAssets=null,progressFrame=0,progressUpdate=null,lastPercent=0;
+let interruptedProject=null;
 const RUNTIME_VERSION='0.4.0';
 const RUNTIME_URL='https://cdn.jsdelivr.net/npm/@turbowarp/scaffolding@'+RUNTIME_VERSION+'/dist/scaffolding-min.js';
 const OFFLINE_RUNTIME_URL='https://cdn.jsdelivr.net/npm/@turbowarp/scaffolding@'+RUNTIME_VERSION+'/dist/scaffolding-with-music.js';
@@ -134,12 +135,65 @@ async function loadRuntime(){
 
 function createRunner(){
  if(state.runner){stopProject();return state.runner;}
- const r=new Scaffolding.Scaffolding();r.width=480;r.height=360;r.resizeMode='preserve-ratio';r.editableLists=false;r.shouldConnectPeripherals=true;r.usePackagedRuntime=false;r.setup();
+ const r=new Scaffolding.Scaffolding();r.width=480;r.height=360;r.resizeMode='preserve-ratio';r.editableLists=false;r.shouldConnectPeripherals=true;r.usePackagedRuntime=false;
+ try{r.setup();}
+ catch(error){
+  if(/WebGL|compile shader/i.test(error.message))throw Error('このブラウザーではScratchの描画を初期化できませんでした。', {cause:error});
+  throw error;
+ }
+ const canvas=r.renderer.canvas;
+ ScratchLoad.configureRenderer(r.renderer,state.device);
+ canvas.addEventListener('webglcontextlost',event=>{
+  event.preventDefault();
+  if(state.projectBuffer)interruptedProject={blob:state.projectBuffer,name:state.projectName,analysis:state.analysis,cacheId:state.currentCacheId};
+  r.renderer.draw=()=>{};
+  stopProject();
+  stopAutoMonitor();
+  show('#stage-loading',true);
+  setProgress('描画を復旧中',null,'ブラウザーの描画機能の復帰を待っています');
+ });
+ canvas.addEventListener('webglcontextrestored',async()=>{
+  while(state.loading)await sleep(50);
+  if(r.renderer.gl.isContextLost())return;
+  const project=interruptedProject;
+  interruptedProject=null;
+  try{
+   const old=r.renderer;
+   r.vm.clear();
+   const renderer=new old.constructor(canvas,-r.width/2,r.width/2,-r.height/2,r.height/2);
+   ScratchLoad.configureRenderer(renderer,state.device);
+   old.overlayContainer.replaceWith(renderer.overlayContainer);
+   r.renderer=renderer;
+   r.vm.attachRenderer(renderer);
+   if(project&&(!state.projectBuffer||state.projectBuffer===project.blob)){
+    await withLoading(()=>loadBuffer(project.blob,project.name,{analysis:project.analysis,cacheId:project.cacheId,skipCache:true}));
+   }else{show('#stage-loading',false);hideProgress();}
+  }catch(error){fail(error);}
+ });
  const st=r.storage;st.addWebStore([st.AssetType.ImageVector,st.AssetType.ImageBitmap,st.AssetType.Sound],asset=>'https://assets.scratch.mit.edu/internalapi/asset/'+asset.assetId+'.'+asset.dataFormat+'/get/');
- st.addHelper({load(type,id,format){const session=activeAssets;if(!session?.packed)return null;return session.client.asset(id+'.'+format).then(bytes=>bytes?st.createAsset(type,format,bytes,id,false):null);}},200);
  const load=st.load.bind(st);st.load=(type,id,format)=>{const session=activeAssets;if(!session||!['ImageVector','ImageBitmap','Sound','Font'].includes(type.name))return load(type,id,format);
-  const name=id+'.'+(format||type.runtimeFormat);if(session.promises.has(name))return session.promises.get(name);
-  const promise=session.queue.run(async()=>{try{const asset=await load(type,id,format);if(!asset)throw Error('素材が見つかりません: '+name);return asset;}catch(e){session.errors.push(name);throw e;}finally{session.finished++;const total=Math.max(session.total,session.promises.size,1);if(activeAssets===session&&!session.runtimeProgress)setProgress('画像・音声の素材を読み込み中',40+Math.min(1,session.finished/total)*52,session.finished+' / '+total+' 素材 · 並列 '+session.queue.limit);}});session.promises.set(name,promise);return promise;};
+  const assetFormat=format||type.runtimeFormat,name=id+'.'+assetFormat;if(session.promises.has(name))return session.promises.get(name);
+  const promise=session.queue.run(async()=>{
+   try{
+    let asset;
+    if(session.packed){
+     const bytes=await session.client.asset(name);
+     if(bytes)asset=st.createAsset(type,assetFormat,bytes,id,false);
+    }else asset=await load(type,id,format);
+    if(!asset)throw Error('素材が見つかりません: '+name);
+    return asset;
+   }catch(error){
+    session.errors.push(name);
+    throw error;
+   }finally{
+    session.finished++;
+    const total=Math.max(session.total,session.promises.size,1);
+    if(activeAssets===session&&!session.runtimeProgress)setProgress('画像・音声の素材を読み込み中',40+Math.min(1,session.finished/total)*52,session.finished+' / '+total+' 素材 · 並列 '+session.queue.limit);
+   }
+  });
+  session.promises.set(name,promise);
+  return promise;
+ };
  r.appendTo($('#project-mount'));state.runner=r;return r;
 }
 function sourceSize(value){return value instanceof Blob?value.size:value.byteLength;}
@@ -255,13 +309,13 @@ async function loadURL(input){
 }
 
 async function loadBuffer(source,name,opts={}){
- const blob=source instanceof Blob?source:new Blob([source]);state.slowWindows=state.fastWindows=0;state.lastAdjust=0;setText('#project-info','');state.projectBuffer=blob;state.projectName=name||'Scratch Project';state.currentCacheId=opts.cacheId||null;let client=null,completed=false,progressRuntime=null,progressHandler=null;
+ const blob=source instanceof Blob?source:new Blob([source]);if(interruptedProject?.blob!==blob)interruptedProject=null;state.slowWindows=state.fastWindows=0;state.lastAdjust=0;setText('#project-info','');state.projectBuffer=blob;state.projectName=name||'Scratch Project';state.currentCacheId=opts.cacheId||null;let client=null,completed=false,progressRuntime=null,progressHandler=null;
  try{
   setProgress('ZIP索引・作品情報をワーカーで解析',null,formatBytes(blob.size));let prepared=null;
   try{client=new ScratchLoad.ArchiveClient(PIPELINE_URL);prepared=await client.call('open',{blob});}catch(e){client?.dispose();client=null;if(e.code==='ARCHIVE_DATA'||e.message.includes('ZIP')||e.message.includes('素材'))throw e;setProgress('互換読み込みに切り替え',null,e.message);}
   state.device=deviceProfile();let input;
   if(prepared&&!prepared.legacy){state.analysis=opts.analysis||prepared.analysis;input=prepared.text;
-   activeAssets={client,packed:prepared.packed,queue:new ScratchLoad.Queue(ScratchLoad.concurrency(state.device)),promises:new Map(),finished:0,total:prepared.analysis.uniqueAssets,expectedRefs:prepared.analysis.costumes+prepared.analysis.sounds+(prepared.analysis.fonts||0),errors:[]};
+   activeAssets={client,packed:prepared.packed,queue:new ScratchLoad.Queue(ScratchLoad.concurrency(state.device,prepared)),promises:new Map(),finished:0,total:prepared.analysis.uniqueAssets,expectedRefs:prepared.analysis.costumes+prepared.analysis.sounds+(prepared.analysis.fonts||0),errors:[]};
    setProgress('解析完了・素材処理を準備',40,prepared.analysis.uniqueAssets+' 種類 · 展開容量 '+formatBytes(prepared.expandedBytes));
   }else{client?.dispose();client=null;input=await blob.arrayBuffer();state.analysis=opts.analysis||await analyzeProject(input);setProgress('旧形式の互換読み込み',40,'SB / SB2等はランタイム標準経路を使用');}
   const r=createRunner();applyProfile();progressRuntime=r.vm.runtime;const event=progressRuntime.constructor.ASSET_PROGRESS;
@@ -299,7 +353,7 @@ function autoAdjust(avg){
 function stopProject(){try{state.runner?.vm?.stopAll?.()}catch{try{state.runner?.vm?.runtime?.stopAll?.()}catch{}}}
 function greenFlag(){try{state.runner?.greenFlag?.()}catch(e){fail(e)}}
 async function reloadProject(){if(!state.projectBuffer)return;return withLoading(()=>loadBuffer(state.projectBuffer,state.projectName,{analysis:state.analysis,skipCache:true,cacheId:state.currentCacheId}));}
-function newProject(){if(state.loading)return;stopProject();stopAutoMonitor();state.runner?.vm?.clear?.();state.projectBuffer=null;state.currentCacheId=null;show('#player-panel',false);show('#loader',true);hideProgress();renderRecents();}
+function newProject(){if(state.loading)return;interruptedProject=null;stopProject();stopAutoMonitor();state.runner?.vm?.clear?.();state.projectBuffer=null;state.currentCacheId=null;show('#player-panel',false);show('#loader',true);hideProgress();renderRecents();}
 async function fullscreen(){const el=$('#stage-viewport');try{if(document.fullscreenElement)await document.exitFullscreen();else await el.requestFullscreen();setTimeout(()=>state.runner?.relayout?.(),80)}catch{}}
 
 function syncSettingsUI(){
@@ -314,9 +368,9 @@ async function exportOffline(){
  try{
   const [runtime,css,js,baseHTML,pipeline,worker,inflater]=await Promise.all([
     fetch(OFFLINE_RUNTIME_URL).then(r=>{if(!r.ok)throw Error('オフラインランタイム取得失敗');return r.text()}),
-    fetch('style.css?v=6').then(r=>r.text()),
-    fetch('app.js?v=6').then(r=>r.text()),
-    fetch('index.html').then(r=>r.text()),fetch('load-pipeline.js').then(r=>r.text()),fetch('project-archive.js').then(r=>r.text()),fetch('vendor/fflate.min.js').then(r=>r.text())
+    fetch('style.css?v=7').then(r=>r.text()),
+    fetch('app.js?v=7').then(r=>r.text()),
+    fetch('index.html').then(r=>r.text()),fetch('load-pipeline.js?v=7').then(r=>r.text()),fetch('project-archive.js?v=7').then(r=>r.text()),fetch('vendor/fflate.min.js').then(r=>r.text())
   ]);
   const safeRuntime=runtime.replace(/<\/script/gi,'<\\/script'),safeJS=js.replace(/<\/script/gi,'<\\/script'),safePipeline=pipeline.replace(/<\/script/gi,'<\\/script');
   const cleanBody=(baseHTML.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1]||'')
@@ -342,7 +396,7 @@ async function boot(){
  const qs=new URLSearchParams(location.search),cached=qs.get('cached'),project=qs.get('project');
  if(window.Scaffolding&&cached&&cached.length<=300){loadCached(cached).catch(fail)}
  else if(window.Scaffolding&&project&&/^\d{5,12}$/.test(project)){$('#url-input').value=project;fromURL().catch(fail)}
-  if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=6').catch(()=>{});
+  if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=7').catch(()=>{});
 }
 function brokenAssets(){return (state.runner?.vm?.runtime?.targets||[]).reduce((n,t)=>n+(t.sprite?.costumes||[]).filter(c=>c.broken).length+(t.sprite?.sounds||[]).filter(c=>c.broken).length,0);}
 window.ScratchLite={version:VERSION,loadFile:fromFile,inspect:()=>({loading:state.loading,name:state.projectName,analysis:state.analysis,firstSprite:(()=>{const t=state.runner?.vm?.runtime?.targets?.find(t=>!t.isStage);return t?{x:t.x,y:t.y}:null;})(),progress:progressUpdate,targets:state.runner?.vm?.runtime?.targets?.length||0,brokenAssets:brokenAssets(),assets:activeAssets?{finished:activeAssets.finished,total:activeAssets.total,concurrency:activeAssets.queue.limit}:null})};

@@ -1,6 +1,6 @@
-const CACHE='scratch-lite-v6';
+const CACHE='scratch-lite-v7';
 const RUNTIME='https://cdn.jsdelivr.net/npm/@turbowarp/scaffolding@0.4.0/dist/scaffolding-min.js';
-const SHELL=['./','./index.html','./style.css?v=6','./app.js?v=6','./load-pipeline.js?v=6','./project-archive.js','./vendor/scaffolding-min.js','./vendor/fflate.min.js','./manifest.webmanifest'];
+const SHELL=['./','./index.html','./style.css?v=7','./app.js?v=7','./load-pipeline.js?v=7','./project-archive.js?v=7','./vendor/scaffolding-min.js','./vendor/fflate.min.js','./manifest.webmanifest'];
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
     const c=await caches.open(CACHE);

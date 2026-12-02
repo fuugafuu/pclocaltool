@@ -1,5 +1,26 @@
 /* ZIP directory and asset inflation run outside the UI thread. No image re-encoding. */
-(function(root,factory){if(typeof importScripts==='function'&&!root.fflate)importScripts('vendor/fflate.min.js');const api=factory(typeof module==='object'&&module.exports?require('./vendor/fflate.min.js'):root.fflate);if(typeof module==='object'&&module.exports)module.exports=api;else{root.ScratchArchive=api;if(typeof WorkerGlobalScope!=='undefined'&&root instanceof WorkerGlobalScope){let archive=null;root.onmessage=async({data})=>{try{if(data.type==='open'){archive=await api.open(data.blob);const result=await api.describe(archive);root.postMessage({id:data.id,result});}else if(data.type==='asset'){const bytes=await api.asset(archive,data.name);root.postMessage({id:data.id,result:bytes},bytes?[bytes.buffer]:[]);}}catch(e){root.postMessage({id:data.id,error:e.message});}};}}})(typeof self!=='undefined'?self:globalThis,function(fflate){
+(function(root,factory){
+ if(typeof importScripts==='function'&&!root.fflate)importScripts('vendor/fflate.min.js');
+ const api=factory(typeof module==='object'&&module.exports?require('./vendor/fflate.min.js'):root.fflate);
+ if(typeof module==='object'&&module.exports)module.exports=api;
+ else root.ScratchArchive=api;
+ if(typeof WorkerGlobalScope==='undefined'||!(root instanceof WorkerGlobalScope))return;
+ let archive=null;
+ root.onmessage=async({data})=>{
+  if(data.type==='assets'){
+   const replies=await Promise.all(data.requests.map(async({id,name})=>{
+    try{return {id,result:await api.asset(archive,name)};}
+    catch(error){return {id,error:error.message};}
+   }));
+   root.postMessage(replies,replies.flatMap(reply=>reply.result?[reply.result.buffer]:[]));
+   return;
+  }
+  try{
+   archive=await api.open(data.blob);
+   root.postMessage({id:data.id,result:await api.describe(archive)});
+  }catch(error){root.postMessage({id:data.id,error:error.message});}
+ };
+})(typeof self!=='undefined'?self:globalThis,function(fflate){
  'use strict';const decoder=new TextDecoder(),MAX_JSON=64*1024*1024,MAX_ASSET=256*1024*1024;
  function range(blob,start,length){if(!Number.isSafeInteger(start)||!Number.isSafeInteger(length)||start<0||length<0||start+length>blob.size)throw Error('ZIPの範囲情報が壊れています');return blob.slice(start,start+length);}
  async function open(blob){
@@ -25,7 +46,7 @@
   return {blob,entries,basenames,buffer:blob.size<=64*1024*1024?await blob.arrayBuffer():null};
  }
  const crcTable=Uint32Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
- function crc32(bytes){let value=0xffffffff;for(const b of bytes)value=crcTable[(value^b)&255]^(value>>>8);return (value^0xffffffff)>>>0;}
+ function crc32(bytes){let value=0xffffffff;for(let i=0;i<bytes.length;i++)value=crcTable[(value^bytes[i])&255]^(value>>>8);return (value^0xffffffff)>>>0;}
  async function readEntry(archive,entry,limit=MAX_ASSET){
   if(entry.uncompressed>limit)throw Error('素材が大きすぎます: '+entry.name);
   const local=archive.buffer?new DataView(archive.buffer,entry.local,30):new DataView(await range(archive.blob,entry.local,30).arrayBuffer());if(local.getUint32(0,true)!==0x04034b50)throw Error('ZIPの素材ヘッダーが壊れています');
@@ -49,7 +70,14 @@
   if(archive.entries){const entry=archive.entries.get('project.json');if(!entry)return {legacy:true};text=decoder.decode(await readEntry(archive,entry,MAX_JSON));}
   else{if(archive.blob.size>MAX_JSON)return {legacy:true};text=await archive.blob.text();}
   let json;try{json=JSON.parse(text);}catch{return {legacy:true};}if(!Array.isArray(json?.targets))return {legacy:true};
-  const result=analyze(json,archive.blob.size);return {...result,text,packed:!!archive.entries,expandedBytes:archive.entries?[...archive.entries.values()].reduce((n,e)=>n+e.uncompressed,0):archive.blob.size};
+  let expandedBytes=0,largestAssetBytes=0;
+  if(archive.entries){
+   for(const entry of archive.entries.values()){
+    expandedBytes+=entry.uncompressed;
+    if(entry.name!=='project.json')largestAssetBytes=Math.max(largestAssetBytes,entry.uncompressed);
+   }
+  }else expandedBytes=archive.blob.size;
+  return {...analyze(json,archive.blob.size),text,packed:!!archive.entries,expandedBytes,largestAssetBytes};
  }
  async function asset(archive,name){const entry=archive?.entries?.get(name)||archive?.basenames?.get(name);return entry?readEntry(archive,entry):null;}
  return {open,describe,asset,readEntry,analyze,crc32};
