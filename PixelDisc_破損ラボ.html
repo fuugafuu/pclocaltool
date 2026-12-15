@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PixelDisc 破損ラボ 1.1</title>
+<style>
+:root{color-scheme:dark;--bg:#10141a;--panel:#191f28;--border:#303a48;--muted:#a7b3c4;--mint:#9af6d5;--amber:#ffca86}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf3fa;font:15px/1.55 system-ui,sans-serif}main{max-width:1160px;margin:auto;padding:clamp(15px,4vw,42px)}header{margin-bottom:23px}.eyebrow{color:var(--mint);font:700 12px ui-monospace,monospace;letter-spacing:.14em}h1{font-size:clamp(28px,5vw,45px);line-height:1.15;margin:7px 0 9px}h2{font-size:17px;margin:0}p{margin:7px 0;color:var(--muted)}.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:14px}.panel,.top{min-width:0;background:var(--panel);border:1px solid var(--border);border-radius:17px;padding:16px}.top{padding:12px 16px}.area{background:#090c11;border:1px solid #28323f;border-radius:10px;overflow:auto;margin:12px 0}.discArea{height:315px;overscroll-behavior:contain}.diskLayer{position:relative;width:max-content;height:max-content}.gridLayer,.cursorCell{position:absolute;pointer-events:none}.gridLayer{inset:0;background-image:linear-gradient(to right,#fff4 1px,transparent 1px),linear-gradient(to bottom,#fff4 1px,transparent 1px);background-size:var(--cell) var(--cell)}.cursorCell{border:1px solid #fff;box-shadow:0 0 0 1px #000;z-index:2}.diskLayer [hidden]{display:none}.zoomRead{min-width:42px;text-align:center}.dataPanel{margin-top:14px}summary{cursor:pointer;font-weight:700;font-size:16px}.dataGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:12px}.dataBox{background:#11171e;border:1px solid var(--border);border-radius:10px;padding:11px;min-width:0}.dataBox pre{margin:4px 0;max-height:230px}.dataBox strong{color:var(--mint)}#pixelData{min-height:5.5em}@media(max-width:650px){.dataGrid{grid-template-columns:1fr}}.previewArea{height:315px;display:grid;place-items:center;overflow:hidden}canvas{display:block;image-rendering:pixelated}#disk{max-width:none;touch-action:none;cursor:crosshair}#screen{max-height:314px;max-width:100%;width:100%;height:100%;object-fit:contain}button,select,input::file-selector-button{font:inherit;background:#27313e;color:#edf3fa;border:1px solid #405065;border-radius:8px;padding:6px 10px;cursor:pointer}input[type=file]{max-width:100%}button:hover:not(:disabled){border-color:var(--mint)}button:disabled{opacity:.4;cursor:default}.primary{background:var(--mint);border-color:var(--mint);color:#102921;font-weight:700}.force{color:var(--amber);border-color:#886746}.state{min-height:2.1em;font-weight:700;color:var(--mint)}.state[data-kind=warn]{color:var(--amber)}.state[data-kind=error]{color:#ff969f}.tiny,output{font-size:12px;color:var(--muted)}#timeline{width:100%;accent-color:var(--mint)}pre{margin:9px 0 0;font:12px/1.6 ui-monospace,monospace;color:#c1cddd;white-space:pre-wrap;overflow-wrap:anywhere;max-height:170px;overflow:auto}#palette{display:flex;gap:3px;flex-wrap:wrap;margin:8px 0}#palette button{width:21px;height:21px;padding:0;border:1px solid #77818d}#palette button[aria-pressed=true]{outline:2px solid white;outline-offset:1px}input[type=color]{width:32px;padding:0;border:0;background:none}label{white-space:nowrap}footer{margin-top:14px;font-size:12px;color:var(--muted)}@media(max-width:780px){.cols{grid-template-columns:1fr}.discArea,.previewArea{height:268px}#screen{max-height:267px}}
+</style>
+<main>
+<header><div class="eyebrow">PIXELDISC / CORRUPTION LAB</div><h1>色粒ディスク 破損ラボ</h1><p>色粒を塗り替えて、どこが壊れるか見てみよう。元ファイルは変更しない。</p></header>
+<div class="top row" id="drop"><input id="file" type="file" accept=".png,image/png" aria-label="色粒PNGを開く"><button id="sample">サンプルを試す</button><output id="name">PNGをここにドロップでもOK</output></div>
+<div class="cols">
+<section class="panel" aria-label="PNGの編集"><div class="row"><h2>01　ディスクを編集</h2><button id="zoomOut" aria-label="縮小">−</button><button id="zoomIn" aria-label="拡大">＋</button><button id="zoomFit">全体</button><output id="zoomRead" class="zoomRead">全体</output><label class="tiny"><input type="checkbox" id="grid" checked> グリッド</label><label class="tiny"><input type="checkbox" id="original"> 元と比較</label></div>
+<div class="area discArea" id="discArea" tabindex="0" aria-label="色粒キャンバス。Ctrl＋ホイールで拡大・縮小"><div class="diskLayer" id="layer"><canvas id="disk" width="480" height="360" aria-label="編集するPNGのプレビュー"></canvas><div class="gridLayer" id="gridLayer" hidden></div><div class="cursorCell" id="cursorCell" hidden></div></div></div>
+<div class="row"><select id="brush" aria-label="ペンの種類"><option value="paint">色ペン</option><option value="noise">ランダム色粒</option><option value="restore">元の色に戻す</option><option value="pick">スポイト</option><option value="erase">透明消しゴム</option><option value="flip">ビット反転</option><option value="lighter">パレット番号＋1</option><option value="inspect">データを見る</option><option value="pan">つかんで移動</option></select><select id="bit" aria-label="反転するビット" hidden><option value="1">ビット0</option><option value="2">ビット1</option><option value="4">ビット2</option><option value="8">ビット3</option></select><select id="size" aria-label="ペンの大きさ"><option value="1">1 px</option><option value="3">3 px</option><option value="9">9 px</option><option value="25">25 px</option></select><input id="color" type="color" value="#ff3366" aria-label="ペンの色"><output id="xy"></output></div>
+<p class="tiny">Ctrl＋ホイールで指した場所を拡大。中ボタン、Space＋ドラッグ、または「つかんで移動」で移動。</p>
+<div id="palette" aria-label="色粒の16色"></div>
+<div class="row"><button id="faultData">本文を壊す</button><button id="faultHead">検算値を壊す</button><button id="faultCopy">先頭ヘッダーを壊す</button></div>
+<div class="row" style="margin-top:8px"><button id="undo">元に戻す</button><button id="reset">全部リセット</button><button id="save">編集PNGを保存</button></div>
+</section>
+<section class="panel" aria-label="再生と読込ログ"><div class="row"><h2>02　復号・再生</h2><span class="tiny">自動で強制読込</span></div>
+<div class="area previewArea"><canvas id="screen" width="480" height="270" aria-label="復号した映像"></canvas></div>
+<div class="row"><button class="primary" id="strict">通常読込</button><button class="force" id="force">強制読込</button><button id="play" disabled>▶ 再生</button><label class="tiny"><input id="sound" type="checkbox" checked> 音</label><output id="frame"></output></div>
+<input id="timeline" type="range" min="0" max="0" value="0" disabled aria-label="再生位置">
+<div id="state" class="state" role="status">色粒PNGを開いてね</div><output id="meta"></output><pre id="log"></pre>
+</section>
+</div>
+<details id="data" class="panel dataPanel" open><summary>03　裏データ：色粒の中身</summary><div class="dataGrid"><div class="dataBox"><strong>指した色粒</strong><p class="tiny">マウスで指すか「データを見る」でタップ。</p><pre id="pixelData">PNGを開くと確認できます。</pre></div><div class="dataBox"><strong>読めたヘッダーと再生データ</strong><pre id="headerData">PNGを開くと確認できます。</pre></div></div></details>
+<footer>ローカル動作・通信なし。PixelDisc 高密度 v4〜v6／多層音粒 v1.2。強制読込は壊れた色や検算不一致を許して復号を試す機能。失われた内容の完全復元ではありません。</footer>
+</main>
+<script>
+'use strict';
+const D=["#3d1906","#f44242","#1be37a","#d6d11a","#345aff","#fb2cb7","#32eeef","#f4f2ed","#58687d","#fd9317","#688240","#ad7232","#83abfc","#813297","#9bffcb","#c8adb6"], $=id=>document.getElementById(id), TILE=169456,CAP=156400;
+const rgb=D.map(s=>parseInt(s.slice(1),16)), pal=new Map(rgb.map((v,i)=>[v,i]));
+const dc=$('disk').getContext('2d'), sc=$('screen').getContext('2d');
+const dims=()=>[$('disk').width,$('disk').height];
+let raw,source,name='PixelDisc',baseHeader=null,undos=[],view=null,seq=0,loadSeq=0,debounce,frame=-1,buf=null;
+let activePointer=null,lastPoint=null,strokeDirty=false,zLevel=0,ratio=1,space=false,panning=null,painted=null,selected=null,pathMap=null;
+const levels=[0,1,2,4,8,12,16,24,32];
+const turn=()=>new Promise(r=>setTimeout(r,0));
+function status(s,kind='ok'){ $('state').textContent=s;$('state').dataset.kind=kind }
+function log(s){const e=$('log');e.textContent=(e.textContent+s+'\n').slice(-6000);e.scrollTop=e.scrollHeight}
+function schedule(){clearTimeout(debounce);debounce=setTimeout(()=>inspect(true),380)}
+function rev(){seq++;stop();view=null;$('play').disabled=true;$('timeline').disabled=true;$('frame').textContent='';$('undo').disabled=!undos.length}
+function resize(){
+ if(!raw)return;const area=$('discArea'),w=zLevel?raw.width*levels[zLevel]:Math.min(raw.width,area.clientWidth);
+ ratio=w/raw.width;disk.style.width=w+'px';$('zoomRead').textContent=zLevel?levels[zLevel]+'×':'全体';
+ $('gridLayer').style.setProperty('--cell',ratio+'px');$('gridLayer').hidden=ratio<4||!$('grid').checked;
+ $('zoomOut').disabled=zLevel===0;$('zoomIn').disabled=zLevel===levels.length-1;cursor();
+}
+function zoom(next,x,y){
+ if(!raw)return;const a=$('discArea'),b=a.getBoundingClientRect(),cx=x==null?a.clientWidth/2:x-b.left-a.clientLeft,cy=y==null?a.clientHeight/2:y-b.top-a.clientTop;
+ const fx=(cx+a.scrollLeft)/ratio,fy=(cy+a.scrollTop)/ratio;zLevel=Math.max(0,Math.min(levels.length-1,next));resize();
+ a.scrollLeft=fx*ratio-cx;a.scrollTop=fy*ratio-cy;
+}
+function cursor(){
+ const e=$('cursorCell');e.hidden=!selected||ratio<3;
+ if(!e.hidden)Object.assign(e.style,{left:selected[0]*ratio+'px',top:selected[1]*ratio+'px',width:ratio+'px',height:ratio+'px'})
+}
+new ResizeObserver(resize).observe($('discArea'));
+function present(){if(raw)dc.putImageData($('original').checked?source:raw,0,0)}
+function restore(){if(!raw)return;saveUndo();raw.data.set(source.data);changed()}
+function saveUndo(){undos.push(raw.data.slice());const lim=Math.min(20,Math.max(3,Math.floor(44*1024*1024/raw.data.length)));if(undos.length>lim)undos.shift()}
+function undo(){if(!undos.length)return;raw.data.set(undos.pop());changed()}
+function changed(){rev();present();showPixel();schedule()}
+function paintAt(p,v){const j=p*4,d=raw.data;if(v===null){d.set(source.data.subarray(j,j+4),j);return}d[j]=v>>16;d[j+1]=v>>8&255;d[j+2]=v&255;d[j+3]=255}
+function px(im,p){if(p<0||p>=im.width*im.height)return -1;const j=p*4,d=im.data;return d[j+3]===255?(d[j]<<16)|(d[j+1]<<8)|d[j+2]:-1}
+function pos(e){const b=$('disk').getBoundingClientRect();return [Math.floor((e.clientX-b.left)*raw.width/b.width),Math.floor((e.clientY-b.top)*raw.height/b.height)]}
+function drawPoint(x,y){
+ const size=(+$('size').value-1)>>1, mode=$('brush').value, c=parseInt($('color').value.slice(1),16);
+ for(let b=Math.max(0,y-size);b<=Math.min(raw.height-1,y+size);b++)for(let a=Math.max(0,x-size);a<=Math.min(raw.width-1,x+size);a++){
+  const p=b*raw.width+a;
+  if(painted?.[p])continue;if(painted)painted[p]=1;
+  if(mode==='erase'){raw.data.fill(0,p*4,p*4+4);continue}
+  const v=pal.get(px(raw,p))??0;
+  paintAt(p,mode==='restore'?null:mode==='noise'?rgb[Math.random()*16|0]:mode==='flip'?rgb[v^(+$('bit').value)]:mode==='lighter'?rgb[(v+1)%16]:c);
+ }
+}
+function line(a,b){const n=Math.max(1,Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]));for(let i=0;i<=n;i++)drawPoint(Math.round(a[0]+(b[0]-a[0])*i/n),Math.round(a[1]+(b[1]-a[1])*i/n))}
+const disk=$('disk'), area=$('discArea');
+$('zoomOut').onclick=()=>zoom(zLevel-1);$('zoomIn').onclick=()=>zoom(zLevel+1);$('zoomFit').onclick=()=>zoom(0);$('grid').onchange=resize;
+area.addEventListener('wheel',e=>{if(!raw||!e.ctrlKey)return;e.preventDefault();zoom(zLevel+(e.deltaY<0?1:-1),e.clientX,e.clientY)},{passive:false});
+const brushMode=()=>{$('bit').hidden=$('brush').value!=='flip';disk.style.cursor=$('brush').value==='pan'||space?'grab':'crosshair'};
+$('brush').onchange=brushMode;
+window.addEventListener('keydown',e=>{if(e.code==='Space'&&(document.activeElement===area||document.activeElement===document.body)){e.preventDefault();space=true;brushMode()}});
+window.addEventListener('keyup',e=>{if(e.code==='Space'){space=false;brushMode()}});
+window.addEventListener('blur',()=>{space=false;brushMode()});
+disk.onauxclick=e=>{if(e.button===1)e.preventDefault()};
+disk.onpointerdown=e=>{
+ if(!raw||activePointer!==null||![0,1].includes(e.button))return;
+ e.preventDefault();area.focus({preventScroll:true});const mode=$('brush').value,[x,y]=pos(e);
+ if(e.button===1||space||mode==='pan'){activePointer=e.pointerId;panning=[e.clientX,e.clientY,area.scrollLeft,area.scrollTop];disk.setPointerCapture(e.pointerId);disk.style.cursor='grabbing';return}
+ selectPixel(x,y);
+ if(mode==='inspect'||$('original').checked)return;
+ if(mode==='pick'){const c=px(raw,y*raw.width+x);if(c>=0){$('color').value='#'+c.toString(16).padStart(6,'0');mark()}return}
+ clearTimeout(debounce);saveUndo();rev();disk.setPointerCapture(e.pointerId);activePointer=e.pointerId;lastPoint=[x,y];strokeDirty=true;
+ painted=['noise','flip','lighter'].includes(mode)?new Uint8Array(raw.width*raw.height):null;drawPoint(x,y);showPixel();present()
+};
+disk.onpointermove=e=>{
+ if(!raw)return;
+ if(activePointer===e.pointerId&&panning){area.scrollLeft=panning[2]+panning[0]-e.clientX;area.scrollTop=panning[3]+panning[1]-e.clientY;return}
+ let [x,y]=pos(e);
+ x=Math.max(0,Math.min(raw.width-1,x));y=Math.max(0,Math.min(raw.height-1,y));
+ if(activePointer===e.pointerId){line(lastPoint,[x,y]);lastPoint=[x,y];present()}selectPixel(x,y)
+};
+disk.onpointerup=disk.onpointercancel=disk.onlostpointercapture=e=>{
+ if(activePointer!==e.pointerId)return;activePointer=null;painted=null;panning=null;brushMode();if(strokeDirty)schedule();strokeDirty=false
+};
+D.forEach((c,i)=>{const b=document.createElement('button');b.style.background=c;b.title='色粒 '+i.toString(16).toUpperCase()+' '+c;b.setAttribute('aria-label',b.title);b.onclick=()=>{$('color').value=c;$('brush').value='paint';brushMode();mark()};$('palette').append(b)});
+function mark(){[...$('palette').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(D[i].toLowerCase()===$('color').value.toLowerCase())))}
+$('color').oninput=mark;mark();$('original').onchange=()=>{present();showPixel()};$('undo').onclick=undo;$('reset').onclick=restore;
+function at6(s){
+ const d=s<78200?s%5:s<140760?s%4:s%2,u=s<78200?Math.floor(s/5):s<140760?15640+Math.floor((s-78200)/4):31280+Math.floor((s-140760)/2);
+ const r=u%170,k=Math.floor(u/170);
+ if(d<2)return (180+Math.floor(u/230))*480+(d?240+u%230:239-u%230);
+ if(d===2)return (10+r)*480+10+k;
+ if(d===3)return (10+r)*480+286+(r+k)%184;
+ return (179-r)*480+194+(46+k)%92;
+}
+function tileAt(i,w,offset=0){const a=i%TILE,t=Math.floor(i/TILE),cols=w/480;return (offset+Math.floor(t/cols)*360+2+Math.floor(a/476))*w+t%cols*480+2+a%476}
+function value(a,p,n){let x=0;for(let i=0;i<n;i++){if(!(a[p+i]>=0))return -1;x=x*16+a[p+i]}return x}
+function header(im,row){
+ if(im.width%480||im.height%360||im.width>1920||im.height>1440)return null;
+ const t=Array.from({length:38},(_,i)=>pal.get(px(im,row*im.width+2+i))??-1), get=(p,n)=>value(t,p,n), cols=im.width/480,rows=im.height/360;
+ if(get(0,6)===0xa9d112&&rows===1){
+  const ms=get(6,6),n=get(12,4),crc=get(16,4);if(ms>=20&&ms<=255000&&n>=1&&n<=32000&&crc>=0&&t[20]===cols&&t[21]===1&&get(22,2)===0&&24+n*10<=cols*TILE)return {audio:true,ms,n,crc,cols,rows,row}
+ }
+ const ver=t[4],w=get(6,3),h=get(9,3),n=get(12,4),fps=get(16,2),ms=get(32,6),crc=get(26,4);
+ if(get(0,4)!==0xc0d3||![4,5,6].includes(ver)||w<1||w>1280||h<1||h>720||n<1||n>7200||fps<0||fps>30||t[5]!==Number(fps>0)||!fps&&n!==1||ms<0||ms>255000||(fps?ms===0:ms!==0)||crc<0||![1,2].includes(t[19])||!(t[18]===2||ver===6&&t[18]===3)||t[30]!==cols||t[31]!==rows||get(20,6)!==w*h*(ver===4?n:1)||ver===6&&(cols!==1||rows!==1)||ver!==6&&t[19]===2&&rows<2)return null;
+ return {ver,w,h,n,fps,ms,crc,cols,rows,row,digits:t[18]===3?3:6,sound:t[19]===2};
+}
+function hints(im){return header(im,2)||header(im,1)}
+const hfV=[['識別子',0,4],['形式バージョン',4,1],['種別フラグ',5,1],['幅',6,3],['高さ',9,3],['フレーム数',12,4],['FPS',16,2],['色形式',18,1],['音声フラグ',19,1],['画素数',20,6],['映像の検算値',26,4],['区画列',30,1],['区画行',31,1],['再生時間（ms）',32,6]];
+const hfA=[['識別子',0,4],['音声形式',4,2],['再生時間（ms）',6,6],['音符数',12,4],['音声の検算値',16,4],['区画列',20,1],['区画行',21,1],['予約',22,2]];
+const nf=[['開始時刻（20 ms単位）',0,4],['発音の長さ・位相',4,2],['レイヤー',6,1],['音程',7,2],['音量',9,1]];
+function hex(v){return v<0?'透明':'#'+v.toString(16).padStart(6,'0').toUpperCase()}
+function field(arr,i){return arr.find(([,a,n])=>i>=a&&i<a+n)?.[0]||'予約'}
+function fieldRaw(im,at,arr,i){
+ const f=arr.find(([,a,n])=>i>=a&&i<a+n);if(!f)return '';
+ const [label,start,count]=f;return label+' = 0x'+Array.from({length:count},(_,j)=>{const v=pal.get(px(im,at(start+j)));return v==null?'?':v.toString(16).toUpperCase()}).join('')
+}
+function pixelRegion(x,y){
+ const m=view?.m||hints(raw)||baseHeader;if(!m)return {name:'識別できない領域'};
+ const w=raw.width,h=raw.height, tileY=Math.floor(y/360),tileX=Math.floor(x/480),lx=x%480,ly=y%360;
+ const len=m.audio?24:38, makeHead=(row,offset)=>i=>(offset+row)*w+2+i;
+ if(tileX===0&&tileY===0&&(ly===1||ly===2)&&lx>=2&&lx<2+len)return {name:ly===1?'予備ヘッダー':'先頭ヘッダー',index:lx-2,fields:m.audio?hfA:hfV,at:makeHead(ly,0),fi:lx-2};
+ if(!m.audio&&m.ver!==6&&m.sound&&tileY===m.rows-1&&tileX===0&&(ly===1||ly===2)&&lx>=2&&lx<26)return {name:ly===1?'音声の予備ヘッダー':'音声ヘッダー',index:lx-2,fields:hfA,at:makeHead(ly,tileY*360),fi:lx-2};
+ let i,at,audio=false;
+ if(m.ver===6){
+  if(!pathMap){pathMap=new Int32Array(480*360).fill(-1);for(let i=0;i<CAP;i++)pathMap[at6(i)]=i}
+  i=pathMap[y*w+x];if(i<0)return {name:'データ領域外'};
+  const stream=CAP-1-i;
+  if(m.sound&&(stream<24||view?.aud&&stream<view.aud.used)){audio=true;i=stream;at=j=>at6(CAP-1-j)}
+  else at=at6
+ }else{
+  if(lx<2||lx>=478||ly<2||ly>=358)return {name:'区画の余白'};
+  audio=m.audio||m.sound&&tileY===m.rows-1;
+  i=((audio?0:tileY)*m.cols+tileX)*TILE+(ly-2)*476+lx-2;
+  at=j=>tileAt(j,w,audio&&!m.audio?(m.rows-1)*360:0)
+ }
+ if(audio){
+  const used=view?.aud?.used;
+  if(used!=null&&i>=used)return {name:'音声区画の未使用領域',index:i};
+  if(i<24)return {name:'音声ヘッダー',index:i,fields:hfA,at,fi:i};
+  const off=(i-24)%10,k=Math.floor((i-24)/10);
+  return {name:used==null?'音声候補':'音符 '+(k+1),index:i,fields:nf,at:j=>at(24+k*10+j),fi:off};
+ }
+ if(view&&i>=view.videoEnd)return {name:'未使用の色粒',index:i};
+ const ranges=view?.offsets||[];
+ let lo=0,hi=ranges.length;while(lo<hi){const k=(lo+hi)>>1;if(ranges[k]<=i)lo=k+1;else hi=k}
+ const start=ranges[lo-1];
+ return {name:start==null?'映像領域（未照合）':'映像：フレーム '+lo+(i===start?' の先頭命令':''),index:i,local:start==null?null:i-start};
+}
+function selectPixel(x,y){if(!raw||x<0||y<0||x>=raw.width||y>=raw.height)return;selected=[x,y];cursor();showPixel()}
+function showPixel(){
+ if(!raw||!selected){$('pixelData').textContent=raw?'色粒を指すと、座標と意味を表示します。':'PNGを開くと確認できます。';$('xy').textContent='';return}
+ const [x,y]=selected,p=y*raw.width+x,v=px(raw,p),orig=px(source,p),look=$('original').checked?source:raw,c=$('original').checked?orig:v,g=pal.get(c);
+ $('xy').textContent=x+', '+y+' ／ '+hex(c);
+ const r=pixelRegion(x,y), origBits=pal.get(orig), lines=[
+  'X '+x+' / Y '+y+'     '+r.name,
+  ($('original').checked?'元の':'現在の')+'色 '+hex(c)+' ／ '+(g==null?'パレット外':'0x'+g.toString(16).toUpperCase()+' ／ '+g.toString(2).padStart(4,'0')),
+  '元の色 '+hex(orig)+(origBits==null?'':' ／ 0x'+origBits.toString(16).toUpperCase())+(v!==orig?'　（編集あり）':'')
+ ];
+ if(r.index!=null)lines.push('走査位置 '+r.index+'（0始まり）'+(r.local==null?'':' ／ フレーム内 '+r.local));
+ if(r.fields)lines.push(fieldRaw(look,r.at,r.fields,r.fi));
+ $('pixelData').textContent=lines.join('\n')
+}
+function showHeader(){
+ const e=$('headerData'),m=view?.m||hints(raw);
+ if(!m){e.textContent='対応するヘッダーは読み取れませんでした。';return}
+ const vals=m.audio?[
+  '多層音粒 1.2','長さ '+m.ms+' ms','音符数（記録） '+m.n,'検算（記録） 0x'+m.crc.toString(16)
+ ]:[
+  'PixelDisc v'+m.ver+' ／ '+(m.fps?'動画':'静止画')+(m.sound?'＋音声':''),
+  '復号 '+m.w+'×'+m.h+' ／ '+m.digits*4+' bit RGB ／ 区画 '+m.cols+'×'+m.rows,
+  '記録 '+m.n+' フレーム ／ '+m.fps+' FPS ／ '+m.ms+' ms','映像検算（記録） 0x'+m.crc.toString(16)
+ ];
+ vals.push('ヘッダー：'+(m.row===1?'予備':'先頭')+' ／ PNG '+raw.width+'×'+raw.height);
+ if(view){
+  if(view.videoSum!=null)vals.push('映像検算（実測） 0x'+view.videoSum.toString(16)+(view.videoSum===m.crc?' ✓':' 不一致'));
+  if(view.offsets.length)vals.push('読めた映像 '+view.offsets.length+' / '+m.n+' フレーム');
+  if(view.aud)vals.push('読めた音符 '+view.aud.notes.length+' 件');
+  if(view.st.colors||view.st.ops||view.st.notes)vals.push('パレット外 '+view.st.colors+' ／ 不正命令・範囲 '+view.st.ops+' ／ 音符省略 '+view.st.notes);
+ }
+ e.textContent=vals.join('\n');
+}
+function nibbleReader(im,at,limit,force,stats){
+ const values=new Int8Array(limit);for(let i=0;i<limit;i++)values[i]=pal.get(px(im,at(i)))??-1;
+ return {values,p:0,sum:0,num(n){let x=0;while(n--){
+  if(this.p>=values.length)throw Error('本文の末尾に到達');let v=values[this.p++];
+  if(v<0){stats.colors++;if(!force)throw Error('パレット外の色粒：'+this.p);v=0}
+  this.sum=(this.sum*33+v+1)%65521;x=x*16+v;
+ }return x}};
+}
+function readAudio(im,m,force,stats){
+ let head,at,limit;
+ if(m.audio){at=i=>tileAt(i,im.width);limit=m.cols*TILE;head=m}
+ else{
+  at=m.ver===6?i=>at6(CAP-1-i):i=>tileAt(i,im.width,(m.rows-1)*360);
+  limit=m.ver===6?CAP:m.cols*TILE;
+  const a=Array.from({length:24},(_,i)=>pal.get(px(im,at(i)))??-1);
+  const cols=m.ver===6?1:m.cols, ms=value(a,6,6),n=value(a,12,4),crc=value(a,16,4);
+  if(value(a,0,6)!==0xa9d112||ms<20||ms>255000||n<1||n>32000||crc<0||a[20]!==cols||a[21]!==1||value(a,22,2)!==0||24+n*10>limit)throw Error('音声ヘッダーが壊れています');
+  head={ms,n,crc};
+ }
+ const r=nibbleReader(im,at,24+head.n*10,force,stats);r.p=24;
+ const notes=[];let last=0;
+ for(let i=0;i<head.n;i++){
+  const t=r.num(4),d=r.num(2),v=r.num(1),key=r.num(2),g=r.num(1);
+  if(t<last||t*20>=head.ms||d<1||d>96||g<1){stats.notes++;if(!force)throw Error('音符 '+(i+1)+' の指示が不正');continue}
+  last=t;notes.push([t*.02,d,v,key,g]);
+ }
+ if(r.sum!==head.crc){if(!force)throw Error('音声の検算が一致しません');stats.crc.push('音声')}
+ return {notes,ms:head.ms,used:r.p};
+}
+function applyFrame(r,m,out,force,stats,idx){
+ let pos=0,N=m.w*m.h;
+ const readColor=()=>{const c=r.num(m.digits);return m.digits===6?c:((c>>8)*17<<16)|((c>>4&15)*17<<8)|(c&15)*17};
+ while(pos<N){
+  const op=r.num(1);
+  if(op===3&&idx>0)break;
+  if(op===0||op===1){
+   const count=r.num(3)+1,end=Math.min(pos+count,N);
+   if(pos+count>N||op===0&&idx===0){stats.ops++;if(!force)throw Error('差分の範囲が不正：フレーム '+(idx+1))}
+   if(op===1){const color=readColor();if(out)out.fill(color,pos,end)}
+   pos=end;
+  }else if(op===2){
+   const n=r.num(1)+1;if(pos+n>N){stats.ops++;if(!force)throw Error('色列がフレーム外にあります')}
+   for(let i=0;i<n;i++){const color=readColor();if(out&&pos+i<N)out[pos+i]=color}pos=Math.min(pos+n,N);
+  }else{
+   stats.ops++;if(!force)throw Error('不明な命令 '+op+'：フレーム '+(idx+1));
+   pos++;
+  }
+ }
+}
+function statsNew(){return {colors:0,ops:0,notes:0,crc:[]}}
+async function inspect(force){
+ clearTimeout(debounce);if(!raw)return;rev();const id=seq,im=raw, st=statsNew();
+ $('log').textContent='';$('meta').textContent='';sc.clearRect(0,0,$('screen').width,$('screen').height);
+ status(force?'強制読込を試しています…':'検査しています…');showHeader();showPixel();await turn();if(id!==seq)return;
+ try{
+  let m=hints(im),usedBase=false;
+  if(!m&&force&&baseHeader){m={...baseHeader};usedBase=true;log('両ヘッダーが読めないため、この画面で読み込んだ元PNGのヘッダーを使用。')}
+  if(!m){if(force){sc.canvas.width=im.width;sc.canvas.height=im.height;sc.putImageData(im,0,0);log('復号できないため、編集後の色粒画像をそのまま表示。サイズや走査方式を推測で補うことはしません。');status('画像として表示・復号に必要な情報がありません','warn');return}throw Error('対応するヘッダーが見つかりません。')}
+  if(m.row===1&&!usedBase)log('予備ヘッダーから読み込み。');
+  let aud=null,avError='';if(m.audio||m.sound){try{aud=readAudio(im,m,force,st)}catch(e){if(!force)throw e;avError=e.message;log('音声をスキップ：'+avError)}}
+  let offsets=[],r=null,partial=false,videoEnd=0,videoSum=null;
+  if(!m.audio){
+   const max=m.ver===6?CAP-(aud?.used??0):m.cols*(m.rows-(m.sound?1:0))*TILE;
+   r=nibbleReader(im,m.ver===6?at6:i=>tileAt(i,im.width),max,force,st);
+   if(m.ver!==6)r.p=38;
+   const begin=r.p;let next=performance.now()+14;
+   for(let i=0;i<m.n;i++){
+    const start=r.p;
+    try{applyFrame(r,m,null,force,st,i);offsets.push(start)}
+    catch(e){if(!force)throw e;log('フレーム '+(i+1)+' で中断：'+e.message);partial=true;if(r.p>start)offsets.push(start);break}
+    if(performance.now()>next){status('検査中：'+(i+1)+' / '+m.n+' フレーム');await turn();if(id!==seq)return;next=performance.now()+14}
+   }
+   videoEnd=r.p;videoSum=r.sum;
+   if(r.sum!==m.crc){if(!force)throw Error('映像の検算が一致しません。PNGは開けますが中の色粒が変わっています。');st.crc.push('映像')}
+   log('映像：'+(r.p-begin).toLocaleString()+'粒を検査 ／ フレーム '+offsets.length+' / '+m.n);
+  }
+  if(aud)log('音声：'+aud.notes.length.toLocaleString()+'音を読み込み。');
+  if(st.colors||st.ops||st.notes||st.crc.length)log('パレット外 '+st.colors+' ／ 不正命令・範囲 '+st.ops+' ／ 省略音符 '+st.notes+' ／ 検算不一致 '+(st.crc.join('・')||'なし'));
+  if(!offsets.length&&!aud?.notes.length)throw Error('再生に使えるデータが残っていません。');
+  const duration=Math.max(!m.audio?m.ms/1000:0,aud?.ms/1000||0);
+  view={m,offsets,r,force,time:0,duration,notes:aud?.notes||[],partial,videoEnd,videoSum,aud,st};showHeader();showPixel();frame=-1;buf=null;
+  $('meta').textContent=(m.audio?'音楽ディスク':('v'+m.ver+' ／ 復号 '+m.w+'×'+m.h+(m.fps?'・'+m.fps+' FPS':'・静止画')))+(duration?' ／ '+duration.toFixed(2)+'秒':'')+' ／ PNG '+im.width+'×'+im.height;
+  $('timeline').max=String(Math.ceil(duration*1000));$('timeline').value=0;$('timeline').disabled=!duration;$('play').disabled=!duration;
+  render(0,true);
+  const damaged=usedBase||m.row===1||avError||partial||st.colors||st.ops||st.notes||st.crc.length;
+  status(force?'強制読込 OK'+(partial?'（途中まで）':damaged?'（破損あり）':'（異常なし）')+(m.row===1?'・予備ヘッダー':''):'通常読込 OK'+(m.row===1?'（予備ヘッダー）':''),force&&damaged?'warn':'ok');
+ }catch(e){if(id===seq){status('読込エラー：'+e.message,'error');log('「強制読込」で復旧を試せます。')}}
+}
+function render(t,reset=false){
+ if(!view)return;const {m,offsets,r,force}=view,s=sc.canvas;
+ if(offsets.length){
+  const goal=Math.min(offsets.length-1,m.fps?Math.floor((t+1e-8)*m.fps):0);
+  if(reset||goal<frame||!buf){buf=new Uint32Array(m.w*m.h);frame=-1;s.width=m.w;s.height=m.h}
+  if(frame!==goal){
+   for(let k=frame+1;k<=goal;k++){r.p=offsets[k];r.sum=0;try{applyFrame(r,m,buf,force,statsNew(),k)}catch{}}
+   frame=goal;const img=sc.createImageData(m.w,m.h),d=new Uint32Array(img.data.buffer);
+   for(let i=0;i<d.length;i++){const c=buf[i];d[i]=0xff000000|((c&255)<<16)|(c&0xff00)|(c>>16)}
+   sc.putImageData(img,0,0);
+  }
+ }else{
+  if(s.width!==480||s.height!==270){s.width=480;s.height=270}
+  sc.fillStyle='#111c23';sc.fillRect(0,0,480,270);
+  sc.strokeStyle='#2d4650';for(let y=35;y<=235;y+=40){sc.beginPath();sc.moveTo(26,y);sc.lineTo(454,y);sc.stroke()}
+  for(const n of view.notes){const x=52+(n[0]-t)*193;if(x<-40)continue;if(x>480)break;
+   sc.fillStyle=n[0]<=t&&t<n[0]+noteLen(n)?'#eafff8':'#7ee6c0';sc.fillRect(x,244-n[3]*.85,Math.max(2,noteLen(n)*193),1+n[4]*.27)}
+ }
+ $('frame').textContent=offsets.length?(frame+1)+' / '+offsets.length+(view.duration?'・'+t.toFixed(1)+'秒':''):t.toFixed(1)+' 秒';
+}
+let ctx,bus,playing=false,raf=0,clock=0,aidx=0;
+const nodes=new Set();
+const noteLen=n=>(Math.floor((n[1]-1)/8)+1)*.08+.016;
+function stop(){playing=false;cancelAnimationFrame(raf);for(const o of nodes)try{o.stop()}catch{}nodes.clear();$('play').textContent='▶ 再生'}
+function audioAt(n,delay){if(!ctx||!bus||!$('sound').checked||nodes.size>=128)return;const [,, ,key,vol]=n;
+ const a=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+Math.max(.002,delay),d=noteLen(n),v=vol/15*.036;
+ a.frequency.value=440*2**((30+key/3-69)/12);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.008);g.gain.setValueAtTime(v,t+d-.016);g.gain.linearRampToValueAtTime(0,t+d);a.connect(g).connect(bus);nodes.add(a);a.onended=()=>{nodes.delete(a);a.disconnect();g.disconnect()};a.start(t);a.stop(t+d+.01)
+}
+function tick(now){
+ if(!playing||!view)return;
+ const t=Math.min(view.duration,(now-clock)/1000);
+ while(aidx<view.notes.length&&view.notes[aidx][0]<=t+.10){const n=view.notes[aidx++];if(n[0]>=t-.10)audioAt(n,n[0]-t)}
+ view.time=t;$('timeline').value=Math.round(t*1000);render(t);
+ if(t>=view.duration){stop();return}raf=requestAnimationFrame(tick);
+}
+async function play(){
+ if(!view||!view.duration)return;if(playing){stop();return}const v=view;
+ if(view.notes.length&&$('sound').checked)try{if(!ctx){ctx=new AudioContext();bus=ctx.createDynamicsCompressor();bus.connect(ctx.destination)}await ctx.resume()}catch{log('ブラウザが音声を許可しませんでした。')}
+ if(v!==view||playing)return;
+ if(v.time>=v.duration){v.time=0;render(0,true)}
+ aidx=v.notes.findIndex(n=>n[0]>=v.time-.003);if(aidx<0)aidx=v.notes.length;
+ clock=performance.now()-v.time*1000;playing=true;$('play').textContent='Ⅱ 一時停止';raf=requestAnimationFrame(tick)
+}
+$('strict').onclick=()=>inspect(false);$('force').onclick=()=>inspect(true);$('play').onclick=play;
+$('timeline').oninput=()=>{if(!view)return;stop();view.time=+$('timeline').value/1000;render(view.time)};
+$('sound').onchange=()=>{if(!$('sound').checked)for(const a of nodes)try{a.stop()}catch{}};
+function buttons(){for(const id of ['reset','save','strict','force','faultData','faultHead','faultCopy','zoomIn','zoomOut','zoomFit'])$(id).disabled=!raw;$('undo').disabled=!undos.length}
+function setImage(im,label){
+ clearTimeout(debounce);rev();activePointer=null;panning=null;painted=null;selected=null;pathMap=null;zLevel=0;area.scrollTop=0;area.scrollLeft=0;undos=[];source=new ImageData(im.data.slice(),im.width,im.height);raw=im;baseHeader=hints(im);
+ [disk.width,disk.height]=[im.width,im.height];name=label.replace(/\.png$/i,'');$('name').textContent=label+' ／ '+im.width+'×'+im.height;$('original').checked=false;buttons();present();resize();inspect(true)
+}
+async function openFile(f){
+ if(!f)return;const id=++loadSeq;clearTimeout(debounce);
+ try{
+  const bytes=await f.slice(0,24).arrayBuffer(),d=new DataView(bytes);
+  if(d.byteLength!==24||d.getUint32(0)!==0x89504e47||d.getUint32(4)!==0x0d0a1a0a||d.getUint32(8)!==13||d.getUint32(12)!==0x49484452)throw Error('PNGファイルを選んでください。');
+  const w=d.getUint32(16),h=d.getUint32(20);
+  if(!w||!h||w>4096||h>4096||w*h>6000000||f.size>32*1024*1024)throw Error('安全のため、最大4096px・600万画素・32MiBまで。');
+  const im=await createImageBitmap(f,{colorSpaceConversion:'none',premultiplyAlpha:'none'});
+  try{if(id!==loadSeq)return;const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);setImage(g.getImageData(0,0,w,h),f.name)}finally{im.close()}
+ }catch(e){if(id===loadSeq)status('PNGを開けません：'+e.message,'error')}
+}
+$('file').onchange=e=>{openFile(e.target.files[0]);e.target.value=''};
+$('drop').ondragover=e=>e.preventDefault();$('drop').ondrop=e=>{e.preventDefault();openFile(e.dataTransfer.files[0])};
+$('save').onclick=()=>{if(!raw)return;const c=document.createElement('canvas');[c.width,c.height]=dims();c.getContext('2d').putImageData(raw,0,0);c.toBlob(b=>{if(!b)return;const a=document.createElement('a'),url=URL.createObjectURL(b);a.href=url;a.download=name+'_編集.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)},'image/png')};
+function fault(kind){
+ if(!raw)return;const m=hints(raw)||baseHeader;if(!m){status('この操作には色粒ヘッダーが必要です','warn');return}
+ saveUndo();$('original').checked=false;
+ if(kind==='verify'){const x=m.audio?18:28;for(const y of [1,2]){const p=y*raw.width+x,v=pal.get(px(raw,p))??0;paintAt(p,rgb[(v+1)%16])}}
+ if(kind==='copy')for(let i=0;i<4;i++)paintAt(raw.width*2+2+i,0xff3366);
+ if(kind==='data'){const p=m.audio?tileAt(25,raw.width):m.ver===6?at6(1):tileAt(39,raw.width);paintAt(p,0xff3366)}
+ changed();
+}
+$('faultData').onclick=()=>fault('data');$('faultHead').onclick=()=>fault('verify');$('faultCopy').onclick=()=>fault('copy');
+function digits(n,k){return Array.from({length:k},(_,i)=>Math.floor(n/16**(k-1-i))%16)}
+const digest=a=>a.reduce((s,v)=>(s*33+v+1)%65521,0);
+$('sample').onclick=()=>{
+ ++loadSeq;const p=new ImageData(480,360),d=p.data,put=(i,v)=>{const c=rgb[v];d[i*4]=c>>16;d[i*4+1]=c>>8&255;d[i*4+2]=c&255;d[i*4+3]=255};
+ let seed=915;for(let i=0;i<480*360;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;put(i,seed>>>28)}
+ const w=96,h=54,n=60,fps=15,ms=4000,frames=[],notes=[];
+ for(let f=0;f<n;f++){for(let y=0;y<h;y++){const x=4+Math.round(f*1.2),c=y<27?0x172235:0x202d3f; const run=(n,c)=>{if(n>0)frames.push(1,...digits(n-1,3),...digits(c,6))};
+  if(y>=15&&y<38){run(x,c);run(16,0x91f5d5);run(w-x-16,c)}else run(w,c)}
+ }
+ for(let i=0;i<16;i++)notes.push(...digits(i*12,4),...digits(17,2),0,...digits([93,105,114,129][i%4],2),12);
+ const a=[10,9,13,1,1,2,...digits(ms,6),...digits(16,4),...digits(digest(notes),4),1,1,0,0,...notes];
+ const head=[12,0,13,3,6,1,...digits(w,3),...digits(h,3),...digits(n,4),fps>>4,fps&15,2,2,...digits(w*h,6),...digits(digest(frames),4),1,1,...digits(ms,6)];
+ head.forEach((v,i)=>{put(482+i,v);put(962+i,v)});frames.forEach((v,i)=>put(at6(i),v));a.forEach((v,i)=>put(at6(CAP-1-i),v));setImage(p,'ラボサンプル.png');
+};
+buttons();
+</script></html>
